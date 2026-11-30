@@ -181,6 +181,7 @@ export function fitSub(model) {
   }
   let selected="echo",rate=0;
   return {
+    tiger:variants.swift,
     select(id){
       selected=Object.hasOwn(variants,id)?id:"echo";rate=0;
       for(const [key,node] of Object.entries(variants))node.visible=key===selected;

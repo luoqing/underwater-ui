@@ -1,8 +1,9 @@
+import { seaBounds } from "./bluewater-layout.js";
 import { vesselClearance } from "./vessel-clearance.js";
 import { rockTerraces } from "./rock-terraces.js";
 import { oceanFloor, offshoreAnimals } from "./outer-ocean.js";
 import { rescueSub, boatLegs } from "./echo-sub.js";
-import subFile from "./assets/echo-sub.glb";
+import subFile from "./assets/echo-hull.glb";
 import { swimCompanion } from "./swim-companion.js";
 import { whaleClearance, whaleRockClearance } from "./whale-clearance.js";
 import { whaleMotion } from "./whale-swim.js";
@@ -38,10 +39,29 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import terrainFile from "./assets/tidal-canyon.glb";
 import whaleFile from "./assets/whale.glb";
-import { mantaSwim } from "./manta-swim.js";
+import { mantaCare } from "./manta-care.js";
+import { mantaSwim, careWingRest } from "./manta-swim.js";
 import mantaFile from "./assets/manta.glb";
 
 const loader = new GLTFLoader();
+async function loadOceanModels(urls) {
+  // Limit simultaneous downloads and GLB decoding on a phone.
+  const models = [];
+  let next = 0;
+  async function loadNext() {
+    while (next < urls.length) {
+      const index = next++;
+      try {
+        models[index] = await loader.loadAsync(urls[index]);
+      } catch (error) {
+        if (!(error instanceof TypeError) || !/fetch|network/i.test(error.message)) throw error;
+        models[index] = await loader.loadAsync(urls[index]);
+      }
+    }
+  }
+  await Promise.all(Array.from({length: 4}, loadNext));
+  return models;
+}
 const waveTime = { value: 0 },
   flow = { value: 0 };
 const surfaceNoise = `
@@ -266,8 +286,7 @@ export async function makeOcean(host, onCompanion) {
     tangSource,
     kelpSource,
     subSource,
-  ] = await Promise.all(
-    [
+  ] = await loadOceanModels([
       terrainFile,
       whaleFile,
       mantaFile,
@@ -288,8 +307,7 @@ export async function makeOcean(host, onCompanion) {
       blueTangFile,
       kelpFile,
       subFile,
-    ].map((url) => loader.loadAsync(url)),
-  );
+  ]);
   const mobileMeshes = touchScreen
     ? await mobileDetail({
         "tidal-canyon": canyon,
@@ -359,7 +377,7 @@ export async function makeOcean(host, onCompanion) {
     }),
   );
   water.rotation.x = -Math.PI / 2;
-  water.position.set(0, 10, -15);
+  water.position.set(0, seaBounds.surface, -15);
   scene.add(water);
   const beams = new T.BufferGeometry(),
     bp = [],
@@ -376,7 +394,7 @@ export async function makeOcean(host, onCompanion) {
       [1, 1],
       [0, 1],
     ]) {
-      bp.push(x + u * width * (1 + v) + v * 4.7, 10 - v * 10, z - v * 2.5);
+      bp.push(x + u * width * (1 + v) + v * 4.7, seaBounds.surface * (1 - v), z - v * 2.5);
       bu.push(u, v);
     }
   }
@@ -401,7 +419,7 @@ export async function makeOcean(host, onCompanion) {
   const dustPos = new Float32Array(1300 * 3);
   for (let i = 0; i < dustPos.length; i += 3) {
     dustPos[i] = Math.random() * 38 - 19;
-    dustPos[i + 1] = Math.random() * 10;
+    dustPos[i + 1] = Math.random() * seaBounds.surface;
     dustPos[i + 2] = Math.random() * 67 - 52;
   }
   const dustGeo = new T.BufferGeometry();
@@ -522,6 +540,7 @@ export async function makeOcean(host, onCompanion) {
   const whalePair = whaleClearance(calf, mother);
   const calfRocks=whaleRockClearance(calf,5.7,reef), motherRocks=whaleRockClearance(mother,10,reef);
   const poseRay = mantaSwim(ray);
+  const nursing=mantaCare(ray);
   let rayEscapeTime=0;
   const garden = await coralGarden(
     scene,
@@ -807,7 +826,7 @@ export async function makeOcean(host, onCompanion) {
   addAnimal(ray,"蝠鲼 · 小翼",.85,1.75,"-x");
   const companion = swimCompanion(host,camera,reef,garden.colliders,companions,onCompanion);
   let trappedRay = false, canSwimTogether = false, onRoute = false, firstTap = null, press = null;
-  let viewPointer = null;
+  let viewPointer = null, pilotingView = false;
   let orbitFree = false,
     az = 0,
     pitch = 0,
@@ -833,7 +852,9 @@ export async function makeOcean(host, onCompanion) {
     }
     if (!drag || viewPointer !== e.pointerId) return;
     if (diveActive) {
-      diver.turn(e.clientX - drag[0], e.clientY - drag[1]);
+      const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
+      if (pilotingView) sub.orbit(dx * 2 * Math.PI / host.clientWidth, dy * Math.PI / host.clientHeight);
+      else diver.turn(dx, dy);
       drag = [e.clientX, e.clientY];
       return;
     }
@@ -852,11 +873,12 @@ export async function makeOcean(host, onCompanion) {
     host.onlostpointercapture =
       (e) => {
         if (viewPointer === e.pointerId) {
-          if (e.type === "pointerup" && press && canSwimTogether && e.timeStamp-press.time<380) {
+          if (e.type === "pointerup" && press && (pilotingView || canSwimTogether) && e.timeStamp-press.time<380) {
             const close = firstTap && firstTap.kind===e.pointerType && e.timeStamp-firstTap.time<400 &&
               Math.hypot(e.clientX-firstTap.x,e.clientY-firstTap.y)<24;
             if (close) {
-              companion.toggle(e.clientX,e.clientY, a => !(trappedRay && a.node === ray) && !(onRoute && (a.node === calf || a.node === mother)));
+              if (pilotingView) sub.faceAhead();
+              else companion.toggle(e.clientX,e.clientY, a => !(trappedRay && a.node === ray) && !(onRoute && (a.node === calf || a.node === mother)));
               firstTap=null;
             } else firstTap={x:e.clientX,y:e.clientY,time:e.timeStamp,kind:e.pointerType};
           } else firstTap=null;
@@ -865,6 +887,7 @@ export async function makeOcean(host, onCompanion) {
           viewPointer = null;
         }
       };
+  let chartObstacles = [];
   let framing = null;
   function frameSubject(following) {
     if (framing === following) return;
@@ -919,6 +942,42 @@ export async function makeOcean(host, onCompanion) {
     chartFix(leg) {
       return {position:diver.position,forward:diver.heading(new T.Vector3()),ground:reef.ground,zone:diveZone(diver.position),
         target:leg ? targetFor(leg) : null};
+    },
+    travelOnChart(x,z,boat) {
+      const radius=boat ? 1.85 : .5;
+      const ceiling=seaBounds.surface-radius-.4;
+      const p=new T.Vector3();
+      // Sample open water near the selected point, including space for the entire hull.
+      for(const offset of [0,3,7,14,24]){
+        const count=offset ? 12 : 1;
+        for(let i=0;i<count;i++){
+          const angle=i*2*Math.PI/count;
+          p.x=T.MathUtils.clamp(x+offset*Math.cos(angle),seaBounds.west+radius,seaBounds.east-radius);
+          p.z=T.MathUtils.clamp(z+offset*Math.sin(angle),seaBounds.north+radius,seaBounds.south-radius);
+          let floor=reef.ground(p.x,p.z);
+          for(const [dx,dz] of [[radius,0],[-radius,0],[0,radius],[0,-radius]])
+            floor=Math.max(floor,reef.ground(p.x+dx,p.z+dz));
+          p.y=Math.max(seaBounds.bottom+radius,floor+Math.max(3,radius+1));
+          for(const c of garden.colliders)
+            if(Math.hypot(p.x-c.center.x,p.z-c.center.z)<c.radius+radius)
+              p.y=Math.max(p.y,c.center.y+c.height+radius+.1);
+          if(p.y>ceiling || chartObstacles.some(c=>p.distanceTo(c.center)<c.radius+radius))continue;
+          const safe=p.clone();
+          reef.separate(safe,radius);
+          if(safe.distanceToSquared(p)>.0001)continue;
+          companion.stop(true);
+          diver.clear();
+          diver.position.copy(p);
+          return true;
+        }
+      }
+      return false;
+    },
+    dockApproach(fromChannel){
+      const p=gates.armDock.clone();
+      if(fromChannel)p.z+=22;
+      p.y=Math.max(p.y,reef.ground(p.x,p.z)+1.15);
+      return p.toArray();
     },
     diverPosition() { return diver.position.toArray(); },
     restoreEscort(leg) {
@@ -983,6 +1042,7 @@ export async function makeOcean(host, onCompanion) {
         lastShadow = t;
       }
       const underway=diveActive && !(s.route && s.foundCage && !s.leg);
+      pilotingView = underway && !!s.boat;
       wake.update(underway && (s.boat?"boat":"diver"),diver,dt);
       for(const w of whales){
         const alarm=wake.threat(w.animal.position,w.animal===mother?4.6:2.7);
@@ -1047,7 +1107,7 @@ export async function makeOcean(host, onCompanion) {
       const freed = T.MathUtils.smoothstep(s.escape, 0, 1);
       if(!trappedRay && diveActive)rayEscapeTime+=dt*wake.threat(ray.position,1.7,3.2)*.95;
       const rayTime=s.route?t:t+rayEscapeTime;
-      poseRay(rayTime, s.route ? T.MathUtils.smoothstep(freed,.17,.54) : 1);
+      poseRay(rayTime, s.route ? T.MathUtils.smoothstep(freed,.17,.54) : 1, careWingRest(s));
       ray.position.set(
         cageTarget.x - 2.1 * freed * freed,
         cageTarget.y - .82 +
@@ -1060,6 +1120,12 @@ export async function makeOcean(host, onCompanion) {
         -Math.PI / 2 + Math.atan2(4.2 * freed, 7.5),
         0.037 * Math.sin(t * 1.4),
       );
+      if((s.step==="crewBack" || s.line==="clear") && s.careWrap===1){
+        const departure=T.MathUtils.smoothstep(s.crewTime,3.6,16)*6;
+        ray.position.x-=Math.cos(ray.rotation.y)*departure;
+        ray.position.z+=Math.sin(ray.rotation.y)*departure;
+        ray.position.y+=departure*.09;
+      }
       // Keep the wing envelope below the lifting crossbar until the ray exits.
       if (!wh && s.escape < 0.16)
         ray.position.y = Math.min(ray.position.y, rig.position.y + 1.4 - 0.52);
@@ -1172,6 +1238,7 @@ export async function makeOcean(host, onCompanion) {
         const j=fauna.jellies[i];wake.avoid(j,j.position,fauna.jellyBounds[i].radius,dt,i*1.91);
         fauna.jellyBounds[i].center.copy(j.position);
       }
+      const careSite=nursing.update(s);
       if (!s.boat) sub.hide();
       else sub.spin(dt,diveActive && !(s.foundCage && !s.leg) ? diver.throttle() : 0);
       const pelagic=offshore(t,dt,diver,diveActive,wake);
@@ -1200,6 +1267,7 @@ export async function makeOcean(host, onCompanion) {
               ];
       if (diveActive && rig.visible)
         large.push({ center: rig.position, radius: s.boat ? 2.0 : 2.65 });
+      chartObstacles=large;
       school.update(t, dt, s.tide, large, camera.position, subject?.key === "tang",wake);
       companion.update(dt);
       if(companion.active){
@@ -1281,12 +1349,16 @@ export async function makeOcean(host, onCompanion) {
                       ? "前方偏上"
                       : "正前方";
         }
-        if (s.boat) sub.drive(camera, diver, s, cageTarget, reef, info);
+        if (s.boat) sub.drive(camera, diver, s, cageTarget, reef, info, dt,careSite,rig,nursing);
+        if(s.step==="care"){
+          nursing.holdSwab(s,sub.toolHand);
+          nursing.frame(camera,careSite,["approach","inspect","done"].includes(s.careStage));
+        }
         composeCamera(sceneShot, dt);
         garden.update(t, camera);
         diveLamp.intensity = T.MathUtils.damp(
           diveLamp.intensity,
-          9,
+          s.step==="care"?.33:s.vessel?.name==="虎鲨艇" && ["crewOut","crewBack"].includes(s.step)?1.0:9,
           3,
           dt,
         );

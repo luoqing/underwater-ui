@@ -53,10 +53,18 @@ export function mantaSwim(ray, offset = 0) {
       deform(mesh.customDepthMaterial,false);
     }
   });
-  return (time, freedom=1) => {
+  return (time, freedom=1, resting=0) => {
     const t=time+offset;
     const glide=T.MathUtils.smoothstep(Math.cos(t*.47),.40,.93);
     stroke.value.x=t*2.55+.21*Math.sin(t*.9);
-    stroke.value.y=T.MathUtils.lerp(.10,.57-.43*glide,freedom);
+    stroke.value.y=T.MathUtils.lerp(.10,.57-.43*glide,freedom)*(1-resting);
   };
+}
+
+
+// Hold the wings level while the medic is within reach of the dressing.
+export function careWingRest(s){
+  if(s.step==="care")return s.careStage==="approach"?T.MathUtils.smoothstep(s.careTime,0,2):1;
+  if(s.step==="crewBack" && s.careWrap===1)return 1-T.MathUtils.smoothstep(s.crewTime,3.6,5.4);
+  return 0;
 }

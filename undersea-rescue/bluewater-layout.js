@@ -33,4 +33,4 @@ for(let z=-170;z<=140;z+=29)for(let x=-125;x<=125;x+=31){
 }
 
 // Playable bounds in world metres, with north toward negative Z.
-export const seaBounds={west:-143,east:143,north:-182,south:155,bottom:-141,surface:10};
+export const seaBounds={west:-143,east:143,north:-182,south:155,bottom:-141,surface:22};
