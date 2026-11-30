@@ -68,5 +68,10 @@ export function seaChart(canvas) {
     const direction=["北","东北","东","东南","南","西南","西","西北"][(Math.round(Math.atan2(forward.x,-forward.z)/(Math.PI/4))+8)%8];
     canvas.setAttribute("aria-label",zone+"，朝"+direction+"，水深"+(sea.surface-position.y).toFixed(1)+"米");
   }
-  return {prepare,draw};
+  function locationAt(clientX,clientY) {
+    const rect=canvas.getBoundingClientRect();
+    return {x:sea.west+(clientX-rect.left)*width/rect.width,
+            z:sea.north+(clientY-rect.top)*height/rect.height};
+  }
+  return {prepare,draw,locationAt};
 }

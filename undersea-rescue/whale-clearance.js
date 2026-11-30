@@ -1,3 +1,4 @@
+import { seaBounds } from "./bluewater-layout.js";
 import { Quaternion, Vector3 } from "three";
 
 // Half-width and vertical envelope measured along the rig, in body lengths.
@@ -109,7 +110,7 @@ export function whaleRockClearance(node, length, reef) {
         if(moved.lengthSq()<1e-9)continue;
         node.position.add(moved);touched=true;
       }
-      if(top>9.84){node.position.y-=top-9.82;touched=true}
+      if(top>seaBounds.surface-.16){node.position.y-=top-(seaBounds.surface-.18);touched=true}
       if(!touched){resolved=true;break}
     }
     if(resolved){safe.copy(node.position);safeRotation.copy(node.quaternion);hasSafePose=true}
@@ -156,7 +157,7 @@ export function whaleRockClearance(node, length, reef) {
             for(const p of probes){
               point.copy(p.local).applyQuaternion(node.quaternion).add(node.position);
               lift=Math.max(lift,reef.ground(point.x,point.z)+p.radius+.06-point.y);
-              ceiling=Math.min(ceiling,9.78-point.y-p.radius);
+              ceiling=Math.min(ceiling,seaBounds.surface-.22-point.y-p.radius);
             }
             if(lift>ceiling)continue;
             node.position.y+=lift;

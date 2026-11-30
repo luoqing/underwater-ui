@@ -1,3 +1,5 @@
+import {careStory} from "./care-story.js";
+import tigerPreview from "./assets/tiger-top-hatch.jpg";
 import fleetPreview from "./assets/fleet-cabin-cards.jpg";
 import { fleet } from "./sub-fleet.js";
 import { boatLegs } from "./echo-sub.js";
@@ -22,11 +24,14 @@ try {
   const saved=localStorage.getItem("undersea-rescue.vessel");
   if (Object.hasOwn(fleet,saved)) vesselId=saved;
 } catch {}
+const featuredVessel=new URLSearchParams(location.search).get("vessel");
+if(Object.hasOwn(fleet,featuredVessel))vesselId=featuredVessel;
 for (const [id,v] of Object.entries(fleet)) {
   const card=document.createElement("label"), input=document.createElement("input");
   input.type="radio"; input.name="vessel"; input.value=id; input.checked=id===vesselId;
   const image=document.createElement("span"), title=document.createElement("strong"), feature=document.createElement("small");
   image.className="sub-preview "+id; image.setAttribute("aria-hidden","true");
+  if(id==="swift"){image.style.backgroundImage=`url("${tigerPreview}")`;image.style.backgroundSize="100% 100%";}
   title.textContent=v.name; feature.textContent=v.feature;
   card.append(input,image,title,feature); picker.append(card);
   input.onchange=()=>{
@@ -378,6 +383,10 @@ function medicLine(id){
   state.crewSpeaking=sound;
   if(sound)playVoice(ctx,id,()=>{},()=>{state.crewSpeaking=false});
 }
+const care=careStory(state,{page,button,message,panel:$("panel"),returnToBoat:crewTransit,say(id){
+  state.crewSpeaking=sound;
+  if(sound)playVoice(ctx,id,()=>{},()=>{state.crewSpeaking=false});
+}});
 function crewTransit(returning){
   state.step=returning?"crewBack":"crewOut";
   state.crewTime=0;
@@ -563,15 +572,29 @@ for (const btn of document.querySelectorAll("[data-key]")) {
       () => ocean?.swimKey(btn.dataset.key, false);
 }
 const chart=seaChart($("chart-canvas"));
-let nextFix=0;
+let nextFix=0, chartArrivalUntil=0;
 function showChart(open){
   $("sea-chart").hidden=!open;
   $("open-chart").setAttribute("aria-expanded",String(open));
   $("open-chart").title=open ? "收起海图" : "打开海图";
   $("open-chart").setAttribute("aria-label",$("open-chart").title);
-  if(open && ocean)chart.draw(ocean.chartFix(state.leg));
+  if(open && ocean){
+    chartArrivalUntil=0;
+    $("chart-hint").textContent="轻点海图前往";
+    chart.draw(ocean.chartFix(state.leg));
+  }
 }
 $("open-chart").onclick=()=>{if(state.roaming)showChart($("sea-chart").hidden)};
+$("chart-canvas").onclick=e=>{
+  if (!ocean || !state.roaming || $("sea-chart").hidden) return;
+  const {x,z}=chart.locationAt(e.clientX,e.clientY);
+  const arrived=ocean.travelOnChart(x,z,state.boat);
+  if(arrived)releaseStick();
+  const fix=ocean.chartFix(state.leg);
+  chart.draw(fix);
+  chartArrivalUntil=performance.now()+2400;
+  $("chart-hint").textContent=arrived ? "已到达 · "+fix.zone : "这里无法停留，请点附近水域";
+};
 function exitDive() {
   showChart(false);
   quietWhale();
@@ -591,7 +614,7 @@ function exitDive() {
   $("dive").hidden = true;
   refreshMenu();
   showFleet(false);
-  buttons[0].focus();
+  document.querySelector('#missions [data-story="roam"]').focus();
 }
 $("exit").onclick = exitDive;
 async function start(story, route = false) {
@@ -625,7 +648,7 @@ async function start(story, route = false) {
     Object.assign(state, {
       story,exhibit:null,
       boat:route, vessel:fleet[vesselId], reunionSince:-8, armHeld:false, armReach:0, pingTime:-10,
-      route, crewTime:0, crewSpeaking:false,
+      route, crewTime:0, crewSpeaking:false,careGel:0,careWrap:0,careHeld:false,gelType:null,careStage:null,
       chapterPreview:route && ["airlock","approach"].includes(chapter),
       leg: null,
       gate: 0,
@@ -678,7 +701,7 @@ async function start(story, route = false) {
     state.story = null;
     $("dive").hidden = true;
     $("menu").hidden = false;
-    $("load").textContent = "海域载入失败。请用支持 WebGL 2 的浏览器重新打开。";
+    $("load").textContent = /webgl/i.test(String(err)) ? "无法启动 3D 画面，请用支持 WebGL 2 的浏览器打开。" : "海域素材载入失败，请再点一次出发。";
   } finally {
     $("sail").disabled=$("back-menu").disabled=false;
     buttons.forEach((b) => (b.disabled = false));
@@ -722,10 +745,18 @@ function frame(now, id) {
         if(read.atCage)arrive();
       }else if(read.arrived)arrive();
     }
-    if (!$("dive-hud").hidden) {
+    if (!$("open-chart").hidden) {
       const depth = $("dive-readout");
       const label = read.depth+" m";
-      if(!$("sea-chart").hidden && now>=nextFix){chart.draw(ocean.chartFix(state.leg));nextFix=now+100;}
+      if(!$("sea-chart").hidden && now>=nextFix){
+        const fix=ocean.chartFix(state.leg);
+        chart.draw(fix);
+        if(chartArrivalUntil && now>=chartArrivalUntil){
+          const here="当前位置 · "+fix.zone;
+          if($("chart-hint").textContent!==here)$("chart-hint").textContent=here;
+        }
+        nextFix=now+100;
+      }
       if (depth.textContent !== label) depth.textContent = label;
     }
   }
@@ -765,6 +796,7 @@ function tickMission(dt) {
       if(state.crewTime>=19.65 && !state.crewSpeaking)finish();
     }
   }
+  if(state.step==="care")care.tick(dt);
   if (state.step==="arm") {
     if(state.armHeld)state.armReach=Math.min(1,state.armReach+dt*1.15);
     if (state.armHeld && state.armReach>=1) state.lift=Math.min(1,state.lift+dt*state.vessel.lift);
@@ -803,7 +835,7 @@ function tickMission(dt) {
   } else if (state.step === "lower") {
     state.lowering = Math.min(1, state.lowering + dt / 4);
     state.lift = 1 - state.lowering ** 2 * (3 - 2 * state.lowering);
-    if (state.lowering >= 1) { if(state.boat)crewTransit(true); else finish(); }
+    if (state.lowering >= 1) { if(state.boat && vesselId==="swift")care.start(); else if(state.boat)crewTransit(true); else finish(); }
   }
 }
 const held = new Set();
@@ -847,14 +879,14 @@ addEventListener("keyup", (e) => {
   ocean?.swimKey(e.code, false);
 });
 addEventListener("blur", () => {
-  state.armHeld=false;
+  state.armHeld=false;state.careHeld=false;
   held.clear();
   releaseStick();
   ocean?.clearKeys();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    state.armHeld=false;
+    state.armHeld=false;state.careHeld=false;
     quietWhale();
     score?.stop();
     held.clear();

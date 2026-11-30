@@ -12,7 +12,7 @@ function chapter(s) {
   if (s.step==="arm") return "lift";
   if (s.leg === "song" || s.step === "still") return null;
   if (s.step === "listen" || s.step === "tune") return null;
-  if (s.line === "clear" || s.step === "crewBack" || s.step === "lower" || s.step === "done") return "safe";
+  if (s.step === "care" || s.line === "clear" || s.step === "crewBack" || s.step === "lower" || s.step === "done") return "safe";
   if (s.step === "escape") return s.escape < .66 ? "lift" : "safe";
   if (s.step === "lift") return "lift";
   if (s.story === "manta" && (s.route || !s.roaming)) return "cage";

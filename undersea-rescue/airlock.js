@@ -3,7 +3,7 @@ import {crewFigure} from "./rescue-crew.js";
 
 const smooth=(v,a,b)=>T.MathUtils.smoothstep(v,a,b);
 const vec=(x,y,z)=>new T.Vector3(x,y,z);
-export function airlock(model){
+export function airlock(model,tiger){
   // Vertices are projected into the rigid hull frame once, so each aperture
   // stays registered while driving, independently of wheel and propeller animation.
   const ports={value:new T.Vector4()},cutEnabled={value:0};
@@ -11,8 +11,9 @@ export function airlock(model){
   model.updateWorldMatrix(true,true);
   const inv=model.matrixWorld.clone().invert(),pos=new T.Vector3();
   const patched=new Map();
+  const tigerParts=new Set();tiger.traverse(node=>tigerParts.add(node));
   model.traverse(node=>{
-    if(!node.isMesh || /Propeller|Impeller/i.test(node.name))return;
+    if(tigerParts.has(node) || !node.isMesh || /Propeller|Impeller/i.test(node.name))return;
     const geom=node.geometry.clone(),points=geom.getAttribute("position");
     const coordinates=new Float32Array(points.count*3);
     const mat=new T.Matrix4().multiplyMatrices(inv,node.matrixWorld);
@@ -122,19 +123,20 @@ export function airlock(model){
   const bubbles=new T.InstancedMesh(new T.SphereGeometry(1,10,8),new T.MeshStandardMaterial({color:0xc9fff5,transparent:true,opacity:.46,roughness:.19}),12);
   chamber.add(bubbles);
   const helper=new T.Object3D(),point=vec(0,0,0),eye=vec(0,0,0),aim=vec(0,0,0);
+  let active=true;
   function select(id){
-    const shark=id==="swift";
-    chamber.scale.setScalar(shark?.87:1);
-    chamber.position.set(-.16,shark?.03:.13,shark?.50:id==="stone"?.71:.73);
-    cockpit.scale.setScalar(shark?.87:1);
-    cockpit.position.set(.63,shark?.125:.32,shark?.414:id==="stone"?.65:.64);
+    active=id!=="swift";
+    chamber.scale.setScalar(1);
+    chamber.position.set(-.16,.13,id==="stone"?.71:.73);
+    cockpit.scale.setScalar(1);
+    cockpit.position.set(.63,.32,id==="stone"?.65:.64);
     portRadii.value.set(.314*chamber.scale.x,.222*cockpit.scale.x);
     ports.value.set(chamber.position.x,chamber.position.y,cockpit.position.x,cockpit.position.y);
     shell.color.setHex(id==="swift"?0xdf7440:id==="stone"?0x486e97:0xf3b850);
   }
   select("echo");
   return {select, update(s){
-    station.visible=!!s.boat;cutEnabled.value=station.visible?1:0;
+    station.visible=active && !!s.boat;cutEnabled.value=station.visible?1:0;
     if(!station.visible)return;
     const out=s.step==="crewOut",back=s.step==="crewBack",outside=["arm","escape","lower"].includes(s.step);
     const sec=s.crewTime||0;

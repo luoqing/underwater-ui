@@ -1,6 +1,7 @@
 import * as T from "three";
 import { seaBounds } from "./bluewater-layout.js";
 import { airlock } from "./airlock.js";
+import { tigerRescue } from "./tiger-rescue.js";
 import { fitSub } from "./sub-fleet.js";
 
 export const boatLegs = new Set(["hydro", "fork", "shoalPass", "reefPass", "armDock"]);
@@ -11,7 +12,8 @@ export function rescueSub(model, scene) {
   equip.select("echo");
   hull.add(model);
   scene.add(hull);
-  const crew=airlock(model);
+  const crew=airlock(model,equip.tiger), tiger=tigerRescue(equip.tiger);
+  let isTiger=false;
   const contact = new T.Vector3(), base = new T.Vector3(), elbow = new T.Vector3();
   const eye = new T.Vector3(), aim = new T.Vector3(), forward = new T.Vector3();
   // Replace the fixed concept arm with jointed links that can reach the crossbar.
@@ -92,7 +94,7 @@ export function rescueSub(model, scene) {
     },
     faceAhead(){orbitAngle = Math.PI; elevation = defaultElevation;},
     select(id){
-      equip.select(id);crew.select(id);followYaw=null;orbitAngle=aftQuarter;elevation=defaultElevation;
+      isTiger=id==="swift";equip.select(id);crew.select(id);followYaw=null;orbitAngle=aftQuarter;elevation=defaultElevation;
       lamps.forEach((lamp,i)=>{
         const side=i?1:-1;
         if(id==="swift")lamp.position.set(.635,-.019,side*.263);
@@ -103,6 +105,7 @@ export function rescueSub(model, scene) {
     },
     exhibit(display){
       crew.update({boat:true,time:0});
+      if(isTiger)tiger.update({boat:true,time:0});
       display.add(hull);hull.visible=true;
       hull.position.set(0,0,0);hull.rotation.set(0,0,0);
       arm.visible=false;
@@ -113,8 +116,9 @@ export function rescueSub(model, scene) {
       diver.reset(hull.position,forward);
     },
     spin:equip.spin,
+    toolHand:tiger.hand,
     hide() { hull.visible=false; },
-    drive(camera, diver, s, cage, reef, info, dt) {
+    drive(camera, diver, s, cage, reef, info, dt, careSite, rig, nursing) {
       hull.visible=true;
       const docked = s.route && s.foundCage && !s.leg;
       if (docked) {
@@ -128,6 +132,7 @@ export function rescueSub(model, scene) {
       }
       crew.update(s);
       hull.updateMatrixWorld();
+      if(isTiger)tiger.update(s,careSite,rig,nursing);
       const reach=docked ? T.MathUtils.smoothstep(s.armReach ?? 0,0,1) : 0;
       arm.visible=reach>.001;
       if (arm.visible) {
@@ -148,7 +153,7 @@ export function rescueSub(model, scene) {
         reef.cameraArm(hull.position,eye,.23);
       }else followCamera(camera,reef,dt);
       camera.position.copy(eye);camera.lookAt(aim);
-      crew.shot(s,camera,reef);
+      (isTiger?tiger:crew).shot(s,camera,reef);
     }
   };
 }

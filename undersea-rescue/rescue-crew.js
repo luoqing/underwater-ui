@@ -91,7 +91,7 @@ export function crewFigure(kind,{seated=false}={}){
     if(bear)stroke(head,"belt",[[x-.052,.139,.305],[x,.155,.315],[x+.045,.139,.306]],.013);
   }
   cap(head,bear);
-  return {root,head,pose(t,swim=0,wave=0){
+  return {root,head,rightFlipper:arms[1],pose(t,swim=0,wave=0){
     head.rotation.y=(seated?-.34:0)+.085*Math.sin(t*1.4);head.rotation.z=.028*Math.cos(t*1.1);
     for(const [i,joint] of arms.entries()){
       const side=i?1:-1;

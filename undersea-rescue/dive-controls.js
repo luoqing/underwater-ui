@@ -122,7 +122,7 @@ export function createDiver() {
     camera.up.set(0, 1, 0);
     camera.lookAt(offset.copy(position).add(fwd));
     return {
-      depth: (10 - position.y).toFixed(1),
+      depth: (seaBounds.surface - position.y).toFixed(1),
       speed: velocity.length(),
       distance: travel.toFixed(1),
       zone: diveZone(position),

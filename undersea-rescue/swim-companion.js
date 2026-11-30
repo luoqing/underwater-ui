@@ -1,3 +1,4 @@
+import { seaBounds } from "./bluewater-layout.js";
 import * as T from "three";
 
 export function swimCompanion(host, camera, reef, colonies, animals, onSelect) {
@@ -94,7 +95,7 @@ export function swimCompanion(host, camera, reef, colonies, animals, onSelect) {
       const r = current.radius;
       position.x = T.MathUtils.clamp(position.x,-13,13);
       position.z = T.MathUtils.clamp(position.z,-54,13);
-      position.y = T.MathUtils.clamp(position.y,-.25,9.7-r);
+      position.y = T.MathUtils.clamp(position.y,-.25,seaBounds.surface-.3-r);
       reef.separate(position,r);
       for (const c of colonies) {
         delta.subVectors(position,c.center);
